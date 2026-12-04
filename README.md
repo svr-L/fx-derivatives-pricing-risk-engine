@@ -1,4 +1,4 @@
-# FX Derivative Pricing and Risk Engine
+# FX derivatives Pricing and Risk Engine
 
 First layer of an FX options library built on the rates package `fi-pricing`: the
 multi-currency market, the FX date rules and Garman-Kohlhagen pricing with explicit
