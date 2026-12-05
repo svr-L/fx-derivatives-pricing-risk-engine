@@ -1,4 +1,4 @@
-# FX Pricing on fi-pricing
+# FX derivatives pricing and Risk Analytics Engine
 
 An FX options library built on the rates package `fi-pricing`: the multi-currency
 market, the FX date rules, Garman-Kohlhagen pricing with explicit dates, smiles quoted
