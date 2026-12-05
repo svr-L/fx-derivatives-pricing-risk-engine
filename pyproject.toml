@@ -4,13 +4,13 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "fx-pricing"
-version = "0.1.0"
-description = "FX market layer and Garman-Kohlhagen pricing on top of fi-pricing"
+version = "0.2.0"
+description = "FX options on fi-pricing: multi-currency market, delta smiles, barriers and touches"
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
 authors = [{ name = "Saverio Lauriola" }]
-keywords = ["fx", "fx-options", "garman-kohlhagen", "cross-currency", "calendars"]
+keywords = ["fx", "fx-options", "garman-kohlhagen", "sabr", "vanna-volga", "barrier-options"]
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Intended Audience :: Financial and Insurance Industry",
@@ -25,9 +25,9 @@ dependencies = ["fi-pricing>=1.0.0", "numpy>=1.26", "scipy>=1.11"]
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "ruff>=0.5"]
-# Independent comparison with QuantLib (tests/test_quantlib_parity.py).
-# Optional: the module skips itself when QuantLib is not installed.
-validation = ["QuantLib>=1.40"]
+# Independent checks (tests/test_quantlib_parity*.py, tests/test_high_precision.py).
+# Optional: those modules skip themselves when the packages are not installed.
+validation = ["QuantLib>=1.40", "mpmath>=1.3"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
