@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "fx-pricing"
-version = "0.2.0"
-description = "FX options on fi-pricing: multi-currency market, delta smiles, barriers and touches"
+version = "0.3.0"
+description = "FX pricing and quantitative risk: curves, delta smiles, barriers, touches and quote-risk attribution"
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }

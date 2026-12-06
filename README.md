@@ -1,4 +1,4 @@
-# FX Pricing and Quantitative Risk Analytics Engine
+# FX Pricing on fi-pricing
 
 An FX options library built on the rates package `fi-pricing`: the multi-currency
 market, the FX date rules, Garman-Kohlhagen pricing with explicit dates, smiles quoted
@@ -6,7 +6,7 @@ in delta and fitted with SABR per tenor, and barrier and touch options priced in
 Black-Scholes and by Vanna-Volga. Rates infrastructure is reused rather than rewritten;
 what is FX-specific lives here.
 
-## Scope (0.2)
+## Scope (0.3)
 
 Market and dates (0.1):
 
@@ -40,7 +40,8 @@ Smiles (0.2, `fx_pricing.delta`, `fx_pricing.smile`):
   squares together with the others.
 - **Surface:** total variance interpolated in time at fixed forward moneyness, flat
   volatility outside the pillars, smiles at any expiry with their delta strikes read on
-  the smile itself, and a check of calendar arbitrage.
+  the smile itself, and a sampled **total-variance term-structure diagnostic**
+  (not a general calendar-arbitrage certification).
 
 Barriers and touches (0.2, `fx_pricing.barriers`, `fx_pricing.vanna_volga`):
 
@@ -51,6 +52,29 @@ Barriers and touches (0.2, `fx_pricing.barriers`, `fx_pricing.vanna_volga`):
   `VannaVolgaBarrierEngine`, with the hedge cost weighted by the no-touch probability,
   extended to touch options; the Vanna-Volga smile of Castagna and Mercurio for
   vanillas. Dated trades take their pillars from the surface at their own expiry.
+
+## New in v0.3: market-quote risk and model diagnostics
+
+- `FxRiskEngine`: signed-book positions (`FxPosition`) and finite-difference
+  **ATM/RR/BF25 and optional RR/BF10 risk per tenor**,
+  with SABR recalibration after each quote bump; result includes PV01 in quote currency
+  per +1 bp absolute volatility quote, first/second-order quote Greeks and base/quote
+  curve rho per bp. Under the default 25-delta-only fit, 10-delta quote risk is
+  identically zero by design (held-out data), **not** market wing risk.
+- Spot delta/gamma with explicit **sticky-delta** (refit at unchanged delta quotes)
+  or **sticky-strike** (freeze volatility at absolute strikes) conventions. Finite
+  differences refuse to straddle an exotic's barrier discontinuity.
+- `pnl_explain`: independent full revaluation of concurrent spot, quote and rates
+  scenarios versus first/second-order approximation; optional spot–quote
+  cross-gammas. Residual includes omitted cross terms and higher-order effects.
+- `inspect_model_quality` and `hedge_diagnostics`: calibration accuracy, sampled
+  SABR slice checks and total-variance diagnostics, plus normalized 3×3 VV hedge
+  conditioning, singular values, Greek replication errors, and clipping alerts.
+- **No change to the existing instrument-pricing methods** or to their historical
+  quote conventions. No ad hoc VV hedge regularization or payoff expansion.
+
+See [risk assumptions and units](docs/fx_risk.md) and run
+`python examples/eurusd_smile_risk.py`.
 
 ## What comes from fi-pricing
 
@@ -70,7 +94,9 @@ Barriers and touches (0.2, `fx_pricing.barriers`, `fx_pricing.vanna_volga`):
 - double barriers and double no-touch, discrete monitoring, touch payouts in the base
   currency;
 - local-stochastic volatility and Monte Carlo;
-- the three-factor rates-FX hybrid for long-dated FX.
+- the three-factor rates-FX hybrid for long-dated FX;
+- stochastic spot/smile co-dynamics or discrete-barrier state evolution (the risk
+  layer currently uses instantaneous sticky-strike / sticky-delta scenarios).
 
 ## A date rule to confirm
 
@@ -168,26 +194,33 @@ Two further independent checks:
   10-delta options, the library agrees with the printed values to one or two units of
   their fifth decimal; the source does not state every day count.
 
-The suite contains **477 tests**, 249 of them against QuantLib and 16 against 50-digit
-arithmetic; those modules skip themselves when QuantLib or mpmath is not installed.
+The v0.2 suite contained 477 tests, 249 of them against QuantLib and 16 against
+50-digit arithmetic; v0.3 adds dedicated quote-risk/model-diagnostic tests.
+Optional modules skip themselves when QuantLib or mpmath is not installed.
+The Python 3.10–3.12 CI is configured to run both tests and Ruff, including the
+QuantLib parity suites where its optional installation succeeds.
 
 ## Installation
 
 fi-pricing is not on PyPI, so install it first from its repository:
 
 ```bash
-python -m pip install -e ../fixed-income-pricing-python   # or "fi-pricing @ git+<repo-url>"
+python -m pip install -e ../fixed-income-pricing-risk-engine   # or "fi-pricing @ git+<repo-url>"
 python -m pip install -e ".[dev]"                          # core + tests
 python -m pip install -e ".[dev,validation]"               # adds QuantLib and mpmath
 pytest
 ruff check .
 python examples/eurusd_vanilla.py
 python examples/eurusd_smile_barriers.py
+python examples/eurusd_smile_risk.py
 ```
 
-The CI installs fi-pricing from `github.com/<repository owner>/fixed-income-pricing-python`.
-If the rates repository lives elsewhere, change `FI_PRICING` in
-`.github/workflows/ci.yml`.
+The CI installs fi-pricing from the renamed
+`github.com/<repository owner>/fixed-income-pricing-risk-engine` repository.
+It defaults to the `main` branch; set the GitHub Actions variable
+`FI_PRICING_REF` to a reviewed commit SHA/release tag for reproducible runs.
+If the rates repository is under a different GitHub owner, edit
+`FI_PRICING_REPO` in `.github/workflows/ci.yml`.
 
 ## License
 
