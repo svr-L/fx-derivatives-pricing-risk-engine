@@ -44,9 +44,8 @@ Surface (``FxVolSurface``)
     One SABR smile per quoted tenor. Between pillars, total implied variance
     ``sigma^2 tau`` is interpolated linearly in time at fixed forward moneyness
     ``ln(K / F)``; before the first pillar and after the last the volatility at fixed
-    moneyness is held flat. Absence of calendar arbitrage requires the total variance
-    to grow with time at fixed moneyness, which ``FxVolSurface.calendar_violations``
-    checks on the pillars.
+    moneyness is held flat. A sampled total-variance term-structure monotonicity
+    diagnostic is available, but is not a general calendar-arbitrage certificate.
 """
 
 from __future__ import annotations
@@ -586,11 +585,15 @@ class FxVolSurface:
     def vol(self, expiry: date, strike: float, delivery: date | None = None) -> float:
         return self.smile(expiry, delivery).vol(strike)
 
-    def calendar_violations(self, n: int = 41, tolerance: float = 0.0) -> list[CalendarViolation]:
-        """Moneyness points where total variance decreases from one pillar to the next.
+    def total_variance_term_structure_violations(
+        self, n: int = 41, tolerance: float = 0.0
+    ) -> list[CalendarViolation]:
+        """Total variance decrease on a sampled *fixed forward-moneyness* grid.
 
-        The grid spans, for each pair of consecutive pillars, the 10-delta put to the
-        10-delta call strikes of the later pillar at its ATM volatility.
+        This is only a term-structure diagnostic; it is NOT a general absence-of-
+        calendar-arbitrage certificate. The grid is approximately 10-delta wings of
+        the later pillar. Neither the forward-level dependence nor calendar-spread
+        option price bounds are fully checked here.
         """
         out = []
         for a, b in zip(self.smiles, self.smiles[1:], strict=False):
@@ -602,3 +605,10 @@ class FxVolSurface:
                 if wb < wa - tolerance:
                     out.append(CalendarViolation(a.quotes.tenor, b.quotes.tenor, float(k), wa, wb))
         return out
+
+    def calendar_violations(self, n: int = 41, tolerance: float = 0.0) -> list[CalendarViolation]:
+        """Backward-compatible alias; see ``total_variance_term_structure_violations``.
+
+        Despite the historical name this is NOT a complete arbitrage check.
+        """
+        return self.total_variance_term_structure_violations(n=n, tolerance=tolerance)

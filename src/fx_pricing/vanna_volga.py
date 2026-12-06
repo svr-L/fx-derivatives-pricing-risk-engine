@@ -165,6 +165,82 @@ def pillar_costs(spot: float, tau: float, domestic_df: float, foreign_df: float,
     ])
 
 
+@dataclass(frozen=True)
+class HedgeDiagnostics:
+    """Numerical diagnostics of the 3-pillar VV vega/vanna/volga hedge.
+
+    The condition number is computed on the *row-normalised* Greek matrix to
+    separate the hedge geometry from arbitrary units of the three Greek rows.
+    This is a stability diagnostic, not a proof of market hedge effectiveness.
+    """
+
+    raw_condition_number: float
+    scaled_condition_number: float
+    scaled_singular_values: tuple[float, float, float]
+    weights: tuple[float, float, float] | None
+    max_abs_weight: float | None
+    relative_replication_error: float | None
+    well_conditioned: bool
+    weight_limit_passed: bool | None
+
+    @property
+    def passed(self) -> bool:
+        return self.well_conditioned and self.weight_limit_passed is not False
+
+
+def hedge_diagnostics(
+    spot: float,
+    tau: float,
+    domestic_df: float,
+    foreign_df: float,
+    pillars: VannaVolgaPillars,
+    greeks: Greeks | None = None,
+    *,
+    condition_limit: float = 1e4,
+    weight_limit: float = 1e3,
+) -> HedgeDiagnostics:
+    """Inspect singular values, hedge weights and Greek replication error.
+
+    With ``greeks=None`` only the hedge matrix is examined. No regularised
+    pseudo-inverse or silent hedge clipping is performed: the actual VV pricing
+    weights continue to use the original direct solve.
+    """
+    if condition_limit <= 1.0 or weight_limit <= 0.0:
+        raise ValueError("limits must be positive (condition_limit > 1)")
+    a = pillar_greeks(spot, tau, domestic_df, foreign_df, pillars)
+    row_norm = np.linalg.norm(a, axis=1)
+    if np.any(row_norm == 0.0):
+        scaled = np.zeros_like(a)
+        cond = math.inf
+        singular = (0.0, 0.0, 0.0)
+    else:
+        scaled = a / row_norm[:, None]
+        sv = np.linalg.svd(scaled, compute_uv=False)
+        singular = tuple(float(x) for x in sv)
+        cond = float(sv[0] / sv[-1]) if sv[-1] else math.inf
+    raw_cond = float(np.linalg.cond(a))
+    w = None
+    max_weight = None
+    relative_error = None
+    within_limit = None
+    if greeks is not None:
+        target = np.array([greeks.vega, greeks.vanna, greeks.volga])
+        try:
+            vec = np.linalg.solve(a, target)
+            w = tuple(float(x) for x in vec)
+            max_weight = float(np.max(np.abs(vec)))
+            within_limit = max_weight <= weight_limit
+            residual = (a @ vec - target) / np.where(row_norm > 0.0, row_norm, 1.0)
+            target_scaled = target / np.where(row_norm > 0.0, row_norm, 1.0)
+            relative_error = float(np.linalg.norm(residual) / max(
+                np.linalg.norm(target_scaled), np.finfo(float).eps))
+        except np.linalg.LinAlgError:
+            w, max_weight, within_limit, relative_error = None, math.inf, False, math.inf
+    return HedgeDiagnostics(raw_cond, cond, singular, w, max_weight, relative_error,
+                            math.isfinite(cond) and cond <= condition_limit,
+                            within_limit)
+
+
 def hedge_weights(greeks: Greeks, spot: float, tau: float, domestic_df: float,
                   foreign_df: float, pillars: VannaVolgaPillars) -> np.ndarray:
     """Quantities of the put, ATM and call pillars with the option's vega, vanna and volga."""
@@ -191,6 +267,11 @@ class VannaVolgaResult:
     weights: tuple[float, float, float]
     vanilla_price: float
     vanilla_vol: float
+    clipping_adjustment: float = 0.0
+
+    @property
+    def clipped(self) -> bool:
+        return self.clipping_adjustment != 0.0
 
     @property
     def adjustment(self) -> float:
@@ -245,10 +326,13 @@ def vanna_volga_barrier_price(
                             rebate=out_rebate)
     survival = 1.0 - touch_probability(spot, barrier, tau, domestic_df, foreign_df,
                                        pillars.atm_vol, direction=direction)
-    out, weights = _adjusted(greeks, survival, spot, tau, domestic_df, foreign_df, pillars)
-    out = min(max(out, 0.0), vanilla + out_rebate * max(1.0, domestic_df))
+    raw_out, weights = _adjusted(greeks, survival, spot, tau, domestic_df, foreign_df,
+                                 pillars)
+    out = min(max(raw_out, 0.0), vanilla + out_rebate * max(1.0, domestic_df))
+    clipping = out - raw_out
     if not knock_in:
-        return VannaVolgaResult(out, greeks.price, survival, weights, vanilla, vanilla_vol)
+        return VannaVolgaResult(out, greeks.price, survival, weights, vanilla, vanilla_vol,
+                                clipping)
     price = vanilla - out
     bs_in = barrier_price(spot, strike, barrier, tau, domestic_df, foreign_df, pillars.atm_vol,
                           is_call=is_call, barrier_type=barrier_type)
@@ -257,7 +341,8 @@ def vanna_volga_barrier_price(
                                      direction=direction, kind="no_touch")
         price += rebate * nt.price
         bs_in += rebate * nt.bs_price
-    return VannaVolgaResult(price, bs_in, survival, weights, vanilla, vanilla_vol)
+    return VannaVolgaResult(price, bs_in, survival, weights, vanilla, vanilla_vol,
+                            -clipping)
 
 
 def vanna_volga_touch_price(
@@ -287,16 +372,20 @@ def vanna_volga_touch_price(
     args = (spot, barrier, tau, domestic_df, foreign_df, pillars.atm_vol)
     if kind == "one_touch" and pay_at_hit:
         greeks = touch_greeks(*args, direction=direction, kind="one_touch", pay_at_hit=True)
-        price, weights = _adjusted(greeks, survival, spot, tau, domestic_df, foreign_df, pillars)
-        price = min(max(price, 0.0), max(1.0, domestic_df))
-        return VannaVolgaResult(price, greeks.price, survival, weights, nan, nan)
+        raw, weights = _adjusted(greeks, survival, spot, tau, domestic_df, foreign_df,
+                                 pillars)
+        price = min(max(raw, 0.0), max(1.0, domestic_df))
+        return VannaVolgaResult(price, greeks.price, survival, weights, nan, nan,
+                                price - raw)
     greeks = touch_greeks(*args, direction=direction, kind="no_touch")
-    nt, weights = _adjusted(greeks, survival, spot, tau, domestic_df, foreign_df, pillars)
-    nt = min(max(nt, 0.0), domestic_df)
+    raw_nt, weights = _adjusted(greeks, survival, spot, tau, domestic_df, foreign_df,
+                                 pillars)
+    nt = min(max(raw_nt, 0.0), domestic_df)
+    clipping = nt - raw_nt
     if kind == "no_touch":
-        return VannaVolgaResult(nt, greeks.price, survival, weights, nan, nan)
+        return VannaVolgaResult(nt, greeks.price, survival, weights, nan, nan, clipping)
     return VannaVolgaResult(domestic_df - nt, domestic_df - greeks.price, survival, weights,
-                            nan, nan)
+                            nan, nan, -clipping)
 
 
 # --------------------------------------------------------------------------- dated trades
@@ -322,6 +411,11 @@ class FxVannaVolgaResult:
     vanilla_vol: float
     forward: float
     vol_time: float
+    clipping_adjustment: float = 0.0
+
+    @property
+    def clipped(self) -> bool:
+        return self.clipping_adjustment != 0.0
 
     @property
     def adjustment(self) -> float:
@@ -360,7 +454,7 @@ def vanna_volga_barrier(
     n = option.notional
     return FxVannaVolgaResult(n * r.price, n * r.price * x.spot_date_df, n * r.bs_price,
                               r.survival_probability, r.weights, pillars, vanilla_vol,
-                              x.forward, x.tau)
+                              x.forward, x.tau, n * r.clipping_adjustment)
 
 
 def vanna_volga_touch(
@@ -377,4 +471,4 @@ def vanna_volga_touch(
     n = option.payout
     return FxVannaVolgaResult(n * r.price, n * r.price * x.spot_date_df, n * r.bs_price,
                               r.survival_probability, r.weights, pillars, float("nan"),
-                              x.forward, x.tau)
+                              x.forward, x.tau, n * r.clipping_adjustment)

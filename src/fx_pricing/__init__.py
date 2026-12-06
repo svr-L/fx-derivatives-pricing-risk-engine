@@ -35,7 +35,17 @@ from .market import (
     ImpliedCurveResult,
     implied_curve_from_swap_points,
 )
+from .model_risk import ExoticQuality, FxModelQuality, SliceQuality, inspect_model_quality
 from .options import FxVanilla, GarmanKohlhagenResult, garman_kohlhagen
+from .risk import (
+    FxPosition,
+    FxRiskEngine,
+    FxRiskReport,
+    PnlExplain,
+    QuoteKey,
+    QuoteSensitivity,
+    RateSensitivity,
+)
 from .smile import (
     CalendarViolation,
     DeltaQuotes,
@@ -51,8 +61,10 @@ from .smile import (
 )
 from .vanna_volga import (
     FxVannaVolgaResult,
+    HedgeDiagnostics,
     VannaVolgaPillars,
     VannaVolgaResult,
+    hedge_diagnostics,
     vanna_volga_barrier,
     vanna_volga_barrier_price,
     vanna_volga_touch,
@@ -60,7 +72,7 @@ from .vanna_volga import (
     vanna_volga_vol,
 )
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 
 __all__ = [
     "BarrierResult", "CalendarViolation", "CurrencyCurves", "DeltaQuotes", "FxBarrierOption",
@@ -76,5 +88,8 @@ __all__ = [
     "premium_adjusted_peak", "register_currency_calendar", "strike_from_delta",
     "touch_greeks", "touch_probability", "vanilla_price", "vanna_volga_barrier",
     "vanna_volga_barrier_price", "vanna_volga_touch", "vanna_volga_touch_price",
-    "vanna_volga_vol",
+    "vanna_volga_vol", "FxPosition", "FxRiskEngine", "FxRiskReport", "PnlExplain",
+    "QuoteKey", "QuoteSensitivity", "RateSensitivity", "ExoticQuality",
+    "FxModelQuality", "SliceQuality", "inspect_model_quality", "HedgeDiagnostics",
+    "hedge_diagnostics",
 ]
