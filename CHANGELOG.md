@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.3.0
+
+- Introduced `FxPosition` for signed long/short positions and `FxRiskEngine`
+  for market-quote ATM/RR/BF sensitivity, per-tenor
+  SABR recalibration, sticky-delta/sticky-strike spot risk, parallel base/quote
+  curve rho, gamma and optional spot–quote cross-gammas.
+- Added simultaneous full-scenario repricing and residual-based Taylor P&L
+  attribution for vanilla, barrier and touch portfolios.
+- Added model-quality reporting for quoted smile fit, surface term-structure
+  diagnostics, Vanna–Volga hedge conditioning/replication and explicit exposure
+  of price-clipping adjustments. Pricing and hedge methodology unchanged.
+- Renamed the fixed-moneyness check as
+  `total_variance_term_structure_violations`; preserved the original
+  `calendar_violations()` method as a backward-compatible alias.
+- Updated CI dependency URL to `fixed-income-pricing-risk-engine`, with optional
+  pinning by `FI_PRICING_REF`; added user guide, synthetic example and tests.
+
 ## 0.2.0
 
 Smiles quoted in delta, SABR per tenor, barrier and touch options.
